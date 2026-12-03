@@ -24,6 +24,7 @@ Final-year project, BSc Computing, Dorset College Dublin.
   - [Build, run and test locally](#build-run-and-test-locally)
   - [Trying the web app without an API key](#trying-the-web-app-without-an-api-key)
   - [Deployment (Docker)](#deployment-docker)
+    - [Public access (Cloudflare Tunnel + Access)](#public-access-cloudflare-tunnel--access)
   - [Operations scripts](#operations-scripts)
   - [Database](#database)
   - [Known limitations](#known-limitations)
@@ -77,7 +78,10 @@ flowchart LR
         Collector["TfiBus.Collector<br/>background worker<br/>1 request / 61 s"]
         DB[("SQLite<br/>collector.db<br/>(WAL mode)")]
         Web["TfiBus.Web<br/>Blazor Server<br/>port 5080"]
+        Tunnel["cloudflared<br/>(outbound tunnel)"]
     end
+
+    CF["Cloudflare<br/>HTTPS + Access login<br/>(email one-time code)"]
 
     HC["Healthchecks.io<br/>(outage email)"]
     Browser["Browser"]
@@ -88,7 +92,9 @@ flowchart LR
     Collector -.->|heartbeat ping| HC
     DB -->|read-only| Web
     GTFS --> Web
-    Web <-->|SignalR| Browser
+    Tunnel -->|http://web:8080| Web
+    Tunnel <-.->|outbound connection| CF
+    Browser <-->|HTTPS + SignalR| CF
     OSM --> Browser
 ```
 
@@ -196,8 +202,9 @@ The pages will show the data as it was when the copy was taken (the banner will 
 
 ## Deployment (Docker)
 
-The app is deployed with Docker Compose on a home Linux server, reachable only over the local network (not
-exposed to the public internet).
+The app is deployed with Docker Compose on a home Linux server. It is reachable from the internet only through a
+Cloudflare Tunnel protected by Cloudflare Access (see [Public access](#public-access-cloudflare-tunnel--access)),
+so no port is opened on the home router.
 
 ```bash
 # On the server, in the repository folder:
@@ -211,12 +218,25 @@ docker compose ps               # both should be "running"
 
 - `collector` (built from `Dockerfile`) writes `./data/collector.db`. It restarts automatically after a crash or reboot.
 - `web` (built from `Dockerfile.web`) serves the site on port 5080 and mounts `./data` and `./gtfs`.
+- `cloudflared` (official Cloudflare image) runs the tunnel. It only starts when the `public` profile is enabled,
+  so it is skipped on machines without a tunnel token.
 - Logs are capped (10 MB × 3 files per service) so they cannot fill the disk.
 
-**Updating after a change:** `git pull && docker compose up -d --build`. The collector loses at most a minute or two.
+### Public access (Cloudflare Tunnel + Access)
 
-**Continuous integration:** `.github/workflows/ci.yml` restores, builds and runs all tests on every pull request
-and push to `main`.
+The site is published at a private-by-default address on the author's domain:
+
+1. Cloudflare Access (Zero Trust, free plan) has a self-hosted application for the site's hostname with an
+   *Allow* policy listing the permitted email addresses. Visitors enter their email, receive a one-time code, and
+   only then reach the site. Nobody else gets through, and visitors need no account.
+2. A Cloudflare Tunnel has a public hostname pointing to `http://web:8080`, the website's name on the
+   Compose network.
+3. On the server, `.env` contains `COMPOSE_PROFILES=public` and `CLOUDFLARE_TUNNEL_TOKEN=<token>`, and
+   `docker compose up -d` starts `cloudflared` alongside the other services.
+
+Why this design: `cloudflared` only makes outbound connections, so the server accepts no incoming connections
+from the internet, its home IP address is not published, and HTTPS certificates are handled by Cloudflare. The
+Access policy is created before the hostname, so the site is never public without the login in front of it.
 
 ## Operations scripts
 
@@ -291,7 +311,8 @@ the static `routes.txt`, joined in memory by `route_id`.
 - Positions update about every two minutes, because the NTA's one-request-per-minute limit is shared between feeds.
   The map refreshes every minute but buses move in jumps.
 - No user accounts yet. Login, roles and an admin area (ASP.NET Core Identity) are planned.
-- Not publicly hosted yet. The deployment is reachable only on my own network.
+- Access control is done by Cloudflare Access (an email allow-list), not by the app itself. The app's own login
+  and roles are still to come
 
 ## Data sources and attribution
 

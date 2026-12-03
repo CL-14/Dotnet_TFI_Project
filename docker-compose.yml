@@ -29,3 +29,26 @@ services:
     volumes:
       - ./data:/data # the collector's database; the site opens it read-only
       - ./gtfs:/gtfs:ro # the two static files, mounted read-only
+  cloudflared:
+    # Cloudflare Tunnel: makes the website reachable at a public HTTPS address.
+    # cloudflared connects OUT to Cloudflare, and Cloudflare sends visitors back
+    # down that connection. Cloudflare Access (configured in the Cloudflare dashboard) asks every
+    # visitor for an allowed email address and a one-time code before anything reaches this server.
+    image: cloudflare/cloudflared:latest
+    # Only started when the "public" profile is active (COMPOSE_PROFILES=public in the server's .env),
+    # so a plain "docker compose up" on another machine, without a token, does not start it.
+    profiles: ["public"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # The tunnel's secret token, read from .env
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    # In the Cloudflare dashboard the public hostname points at http://web:8080:
+    # "web" is the website's service name on Compose's internal network.
+    depends_on:
+      - web
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
