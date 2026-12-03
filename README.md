@@ -1,0 +1,304 @@
+# Where Is That Ghost Bus?
+
+A C# / .NET 10 web application that tracks Irish public buses in real time and measures how often a
+scheduled bus is predicted but never actually appears (a "ghost bus").
+
+It uses the National Transport Authority's (NTA) open GTFS (static timetable) and GTFS-Realtime
+(live) feeds, which cover bus operators across Ireland (Dublin Bus, Go-Ahead Ireland, Bus Éireann and others).
+
+Final-year project, BSc Computing, Dorset College Dublin.
+
+---
+
+## Contents
+
+- [Where Is That Ghost Bus?](#where-is-that-ghost-bus)
+  - [Contents](#contents)
+  - [Features](#features)
+  - [How reliability is measured](#how-reliability-is-measured)
+  - [Architecture](#architecture)
+  - [Tech stack](#tech-stack)
+  - [Prerequisites](#prerequisites)
+  - [Getting the data](#getting-the-data)
+  - [Configuration](#configuration)
+  - [Build, run and test locally](#build-run-and-test-locally)
+  - [Trying the web app without an API key](#trying-the-web-app-without-an-api-key)
+  - [Deployment (Docker)](#deployment-docker)
+  - [Operations scripts](#operations-scripts)
+  - [Database](#database)
+  - [Known limitations](#known-limitations)
+  - [Data sources and attribution](#data-sources-and-attribution)
+
+---
+
+## Features
+
+| Page | What it does |
+| --- | --- |
+| **Home** (`/`) | Summary cards: buses tracked right now, current alerts, links to every section. |
+| **Stops** (`/stops`) | Search all stops by name. |
+| **Stop detail** (`/stop/{code}`) | Buses currently within a chosen radius of a stop, nearest first, with route names. |
+| **Live map** (`/map`) | Every tracked bus on an OpenStreetMap map (Leaflet), refreshed every minute; click a bus for its route and position age. |
+| **Reliability** (`/reliability`) | Per-day and per-route figures: trips predicted, cancelled, never seen and "silent", for complete days only. |
+| **Alerts** (`/alerts`) | Current NTA service alerts with route names, severity, validity times (Irish time) and a text filter. |
+| **Data-age banner** (every page) | Minutes since the collector's last successful poll; turns into a warning after 10 minutes. |
+
+Behind the website, a collector service polls the NTA feeds 24/7 and stores what it sees in SQLite. The
+data it builds up over weeks is what the reliability figures are calculated from.
+
+## How reliability is measured
+
+For each service day, the collector records every bus trip that the TripUpdates feed predicts, and every trip
+that a real vehicle reports in the Vehicles feed.
+
+- **Never seen**: a predicted trip that no vehicle ever reported.
+- **Cancelled**: a predicted trip the NTA marked as `CANCELED`.
+- **Silent**: never seen and not cancelled. These are the candidate "ghost buses".
+
+Rules that keep the figures honest:
+
+- Only complete days are counted: days with at least 500 successful polls of each feed. A day when the
+  collector was down would otherwise look like a day full of ghost buses.
+- Only buses are counted (route type 3 in `routes.txt`); the feeds also contain rail and Luas.
+- These are estimates: a silent trip may be a bus that ran without sending its position. See
+  [Known limitations](#known-limitations).
+
+The calculation lives in `TfiBus.Core/ReliabilityCalculator.cs` and `CollectorReader.GetRouteDayReliability`,
+and is covered by unit tests.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    NTA["NTA GTFS-Realtime API<br/>(Vehicles, TripUpdates, Alerts)"]
+    GTFS["Static GTFS files<br/>(stops.txt, routes.txt)"]
+
+    subgraph Server["Home server (Docker Compose)"]
+        Collector["TfiBus.Collector<br/>background worker<br/>1 request / 61 s"]
+        DB[("SQLite<br/>collector.db<br/>(WAL mode)")]
+        Web["TfiBus.Web<br/>Blazor Server<br/>port 5080"]
+    end
+
+    HC["Healthchecks.io<br/>(outage email)"]
+    Browser["Browser"]
+    OSM["OpenStreetMap tiles"]
+
+    NTA -->|protobuf over HTTPS| Collector
+    Collector -->|writes| DB
+    Collector -.->|heartbeat ping| HC
+    DB -->|read-only| Web
+    GTFS --> Web
+    Web <-->|SignalR| Browser
+    OSM --> Browser
+```
+
+| Project | Role |
+| --- | --- |
+| `TfiBus.Core` | Class library with all shared logic: feed client, protobuf-to-record mapping, poll schedule, database writer and read-only reader, reliability calculation, stop/route loading, distance maths. No UI code. |
+| `TfiBus.Collector` | Worker service (`BackgroundService`) that polls one feed per minute and writes to SQLite. Pings a health-check URL after successful polls. |
+| `TfiBus.Web` | Blazor Server website. Pages only display data; logic is called from `TfiBus.Core`. Opens the database read-only. |
+| `TfiBus.Tests` | xUnit tests for Core (mapping, schedule, database, reader, reliability, distance, map data, time zones). |
+| `TfiBus.Cli` | Small console tool used early in the project to test the feed and stop lookup by hand. |
+
+Design decisions worth knowing:
+
+- Collector and website are separate processes. The website can be restarted or redeployed without losing a
+  minute of data, and a website bug cannot stop collection.
+- One request per 61 seconds, shared between feeds. The NTA allows one request per minute per API key, so the
+  collector alternates Vehicles and TripUpdates and fetches Alerts every 30th poll (`PollSchedule.cs`).
+- SQLite in WAL mode. A single file, easy to back up, and WAL lets the website read while the collector writes.
+- Own copy of `gtfs-realtime.proto`. The classes are generated at build time by `Grpc.Tools` with
+  `Google.Protobuf`, instead of depending on an unmaintained bindings package.
+
+## Tech stack
+
+- .NET 10 / C#: ASP.NET Core Blazor Server (interactive server rendering), Worker Service
+- SQLite via `Microsoft.Data.Sqlite`
+- Google.Protobuf + Grpc.Tools for GTFS-Realtime decoding
+- CsvHelper for the static GTFS files
+- Bootstrap 5 for layout, Leaflet 1.9.4 + OpenStreetMap for the live map
+- xUnit for tests
+- Docker / Docker Compose for deployment, GitHub Actions for CI
+
+## Prerequisites
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Git
+- For deployment: Docker with the Compose plugin
+- Optional: `sqlite3` command-line tool (used by the `ops/` scripts)
+- To run the collector: a free NTA API key (see below)
+
+## Getting the data
+
+1. NTA API key (only needed for the collector).
+Register at the [NTA developer portal](https://developer.nationaltransport.ie/) and subscribe to the
+GTFS-Realtime API. Keep the key out of the repository; it is passed in through the `TFI_API_KEY` environment variable.
+
+2. Static GTFS files.
+Download the combined GTFS zip from [Transport for Ireland's open data page](https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip)
+and unzip it into a folder named `GTFS_Realtime/` at the repository root. The folder is git-ignored because
+it is several hundred megabytes. The website only needs `stops.txt` and `routes.txt`.
+
+The NTA publishes a new timetable from time to time. `feed_info.txt` shows the version you have; if live trips
+stop matching the schedule, download it again.
+
+## Configuration
+
+All settings come from standard .NET configuration, so each one can be set in `appsettings.json`, as an
+environment variable (`:` becomes `__`, e.g. `Collector__DatabasePath`) or on the command line
+(`--Collector:DatabasePath=...`). Nothing secret is stored in the repository.
+
+| Setting | Used by | Default | Meaning |
+| --- | --- | --- | --- |
+| `TFI_API_KEY` | Collector | *(none, required)* | NTA API key. Environment variable or `.env` file only. |
+| `HEALTHCHECK_URL` | Collector | *(none)* | Optional Healthchecks.io ping URL; if unset, no pings are sent. |
+| `Collector:DatabasePath` | Collector, Web | `collector.db` | Path to the SQLite database. |
+| `Collector:PollIntervalSeconds` | Collector | `61` | Seconds between requests. Values below 60 are raised to 60 (NTA limit). |
+| `Gtfs:StopsPath` | Web | `GTFS_Realtime/stops.txt` | Static stops file. |
+| `Gtfs:RoutesPath` | Web | `GTFS_Realtime/routes.txt` | Static routes file. |
+
+> `TfiBus.Web/appsettings.Development.json` contains paths for my machine. On another machine,
+> override them on the command line as shown below, or edit that file locally.
+
+## Build, run and test locally
+
+```bash
+git clone https://github.com/CL-14/Dotnet_TFI_Project.git
+cd Dotnet_TFI_Project
+
+dotnet build TfiBus.slnx       # builds all projects
+dotnet test TfiBus.slnx        # runs the xUnit tests
+```
+
+**Run the collector** (needs the API key; writes `collector.db` in the current folder):
+
+```bash
+export TFI_API_KEY=your-key-here
+dotnet run --project TfiBus.Collector
+```
+
+**Run the website** from the repository root (in a second terminal), pointing it at the database and GTFS files:
+
+```bash
+dotnet run --project TfiBus.Web -- \
+  --Collector:DatabasePath="$PWD/collector.db" \
+  --Gtfs:StopsPath="$PWD/GTFS_Realtime/stops.txt" \
+  --Gtfs:RoutesPath="$PWD/GTFS_Realtime/routes.txt"
+```
+
+Then open the URL printed in the terminal (by default `http://localhost:5052`).
+
+## Trying the web app without an API key
+
+The website only reads a database, so it can be run from a copy of a collected database without an API
+key or a running collector: run the website command above with `Collector:DatabasePath` pointing at the copy.
+The pages will show the data as it was when the copy was taken (the banner will say how old it is).
+
+## Deployment (Docker)
+
+The app is deployed with Docker Compose on a home Linux server, reachable only over the local network (not
+exposed to the public internet).
+
+```bash
+# On the server, in the repository folder:
+cp .env.example .env            # then edit .env and fill in the real values
+mkdir -p data gtfs
+cp /path/to/GTFS_Realtime/stops.txt /path/to/GTFS_Realtime/routes.txt gtfs/ #if you are trying to run the server, don't forget that your actual path needs to be entered here.
+
+docker compose up -d --build    # builds and starts both services
+docker compose ps               # both should be "running"
+```
+
+- `collector` (built from `Dockerfile`) writes `./data/collector.db`. It restarts automatically after a crash or reboot.
+- `web` (built from `Dockerfile.web`) serves the site on port 5080 and mounts `./data` and `./gtfs`.
+- Logs are capped (10 MB × 3 files per service) so they cannot fill the disk.
+
+**Updating after a change:** `git pull && docker compose up -d --build`. The collector loses at most a minute or two.
+
+**Continuous integration:** `.github/workflows/ci.yml` restores, builds and runs all tests on every pull request
+and push to `main`.
+
+## Operations scripts
+
+| Script | Run on | What it does |
+| --- | --- | --- |
+| `ops/check.sh` | server | Container status, minutes since the last successful poll, polls and failures in the last 24 h, recent errors, disk use. |
+| `ops/backup.sh` | server (cron) | Safe SQLite `.backup` copy, integrity check, gzip, keeps the newest 7 in `backups/`. |
+| `ops/pull-db.sh` | your main machine | Copies a fresh snapshot of the server's database to my laptop for development. This needs my own server environment variables (server details are not stored in the repo, so feel free to personalize it so it works on yours). |
+
+Outages are detected by a dead-man's switch: the collector pings Healthchecks.io after successful polls, and
+Healthchecks.io sends an email if the pings stop.
+
+## Database
+
+One SQLite file written by the collector. Times are Unix seconds (UTC); service dates are `YYYYMMDD` text, as in GTFS.
+
+| Table | One row per | Purpose |
+| --- | --- | --- |
+| `trip_predicted` | service date + trip | Every trip seen in TripUpdates: first/last seen, delay, schedule relationship (`Scheduled`, `Canceled`, ...). |
+| `trip_observed` | service date + trip | Every trip a real vehicle reported in the Vehicles feed: first/last seen, vehicle id. |
+| `poll_log` | poll | Every request: time, feed, success, HTTP status, entity count, error text. Used for the complete-day rule and monitoring. |
+| `vehicle_latest` | vehicle | Latest position of every bus, replaced on each Vehicles poll. Used by the map and stop pages. |
+| `alert_current` | alert | Alerts from the latest Alerts poll, replaced each time. |
+
+```mermaid
+erDiagram
+    trip_predicted ||--o| trip_observed : "same start_date + trip_id (LEFT JOIN)"
+    trip_predicted {
+        TEXT start_date PK
+        TEXT trip_id PK
+        TEXT route_id
+        TEXT schedule_relationship
+        INTEGER last_delay_s
+    }
+    trip_observed {
+        TEXT start_date PK
+        TEXT trip_id PK
+        TEXT route_id
+        TEXT vehicle_id
+        INTEGER seen_count
+    }
+    poll_log {
+        INTEGER polled_at
+        TEXT feed
+        INTEGER ok
+        INTEGER http_status
+    }
+    vehicle_latest {
+        TEXT vehicle_id PK
+        TEXT route_id
+        REAL latitude
+        REAL longitude
+        INTEGER position_time
+    }
+    alert_current {
+        TEXT alert_id PK
+        TEXT route_ids
+        TEXT severity
+        INTEGER active_to
+    }
+```
+
+A trip is "never seen" when a `trip_predicted` row has no matching `trip_observed` row. Route names come from
+the static `routes.txt`, joined in memory by `route_id`.
+
+## Known limitations
+
+- "Silent" is an estimate. A bus that runs without sending GPS positions counts as silent. Some routes are close
+  to 100% silent, which almost certainly means they are not tracked rather than not running. A lot of old buses share this issue.
+- Short outages are not excluded. The complete-day rule (500 polls per feed) does not catch a one-hour NTA
+  outage; the 24 November 2026 outage raised that day's silent figure to 6.3% against about 4% normally.
+- Positions update about every two minutes, because the NTA's one-request-per-minute limit is shared between feeds.
+  The map refreshes every minute but buses move in jumps.
+- No user accounts yet. Login, roles and an admin area (ASP.NET Core Identity) are planned.
+- Not publicly hosted yet. The deployment is reachable only on my own network.
+
+## Data sources and attribution
+
+- Transit data: National Transport Authority (Transport for Ireland) GTFS and GTFS-Realtime, provided "as is".
+- Map tiles and map data: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+- Map library: [Leaflet](https://leafletjs.com/) (BSD-2-Clause), included in `TfiBus.Web/wwwroot/lib/leaflet/`.
+
+---
+
+**Author:** Antonio Cruel · **Supervisor:** John Rowley
