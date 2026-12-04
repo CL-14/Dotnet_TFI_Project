@@ -81,7 +81,7 @@ flowchart LR
         Tunnel["cloudflared<br/>(outbound tunnel)"]
     end
 
-    CF["Cloudflare<br/>HTTPS + Access login<br/>(email one-time code)"]
+    CF["Cloudflare<br/>HTTPS + Access login<br/>(email one-time PIN,<br/>email allow-list)"]
 
     HC["Healthchecks.io<br/>(outage email)"]
     Browser["Browser"]
@@ -227,10 +227,17 @@ docker compose ps               # both should be "running"
 The site is published at a private-by-default address on the author's domain:
 
 1. Cloudflare Access (Zero Trust, free plan) has a self-hosted application for the site's hostname with an
-   *Allow* policy listing the permitted email addresses. Visitors enter their email, receive a one-time code, and
-   only then reach the site. Nobody else gets through, and visitors need no account.
+   *Allow* policy listing the permitted email addresses. The application's only login method is **One-time PIN**: visitors enter their email and, if it is on the
+   list, receive a code by email. Nobody else gets through, and visitors need no account. (Emails not on the list
+   are told a code was sent, but none is, so outsiders cannot discover which addresses are allowed.)
+   **Gotcha:** since June 2026, new Zero Trust accounts default to the "Cloudflare" login, which only admits
+   members of the Cloudflare account. One-time PIN must be added under *Integrations → Identity providers*
+   **before** the application is created, then selected as the application's identity provider, with
+   *Apply instant authentication* on.
 2. A Cloudflare Tunnel has a public hostname pointing to `http://web:8080`, the website's name on the
-   Compose network.
+   Compose network. It must be `http://`, not `https://`: the website speaks plain HTTP inside Docker, and an
+   `https://` route fails with a 502 error (`tls: first record does not look like a TLS handshake` in the
+   `cloudflared` logs). Visitors still get HTTPS, because Cloudflare encrypts the connection to the browser.
 3. On the server, `.env` contains `COMPOSE_PROFILES=public` and `CLOUDFLARE_TUNNEL_TOKEN=<token>`, and
    `docker compose up -d` starts `cloudflared` alongside the other services.
 
