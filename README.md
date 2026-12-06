@@ -227,7 +227,7 @@ docker compose ps               # both should be "running"
 The site is published at a private-by-default address on the author's domain:
 
 1. Cloudflare Access (Zero Trust, free plan) has a self-hosted application for the site's hostname with an
-   *Allow* policy listing the permitted email addresses. The application's only login method is **One-time PIN**: visitors enter their email and, if it is on the
+   *Allow* policy listing the permitted email addresses, plus an "emails ending in" rule for the college's student email domain. The application's only login method is **One-time PIN**: visitors enter their email and, if it is on the
    list, receive a code by email. Nobody else gets through, and visitors need no account. (Emails not on the list
    are told a code was sent, but none is, so outsiders cannot discover which addresses are allowed.)
    **Gotcha:** since June 2026, new Zero Trust accounts default to the "Cloudflare" login, which only admits
