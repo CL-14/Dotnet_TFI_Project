@@ -3,7 +3,7 @@ services:
     build: .
     # Restart after a crash and after the server reboots, unless you stopped.
     restart: unless-stopped
-    # Passes the variables in .env (TFI_API_KEY) into the container.
+    # Passes the variables in .env (TFI_API_KEY, TFI_SECONDARY_API_KEY, ...) into the container.
     env_file: .env
     volumes:
       # The database folder on the server, mapped into the container, so the data survives

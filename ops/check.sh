@@ -9,7 +9,7 @@ docker compose ps
 echo; echo "== Minutes since the last successful poll =="
 sqlite3 "$DB" "SELECT (strftime('%s','now') - MAX(polled_at)) / 60 FROM poll_log WHERE ok = 1;"
 
-echo; echo "== Last 24 hours (about 1,400 polls expected) =="
+echo; echo "== Last 24 hours (about 2,800 polls expected with two API keys, 1,400 with one) =="
 sqlite3 -header -column "$DB" "
   SELECT feed, COUNT(*) AS polls, SUM(ok) AS ok, COUNT(*) - SUM(ok) AS failed
   FROM poll_log WHERE polled_at > strftime('%s','now','-1 day') GROUP BY feed;"

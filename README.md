@@ -75,7 +75,7 @@ flowchart LR
     GTFS["Static GTFS files<br/>(stops.txt, routes.txt)"]
 
     subgraph Server["Home server (Docker Compose)"]
-        Collector["TfiBus.Collector<br/>background worker<br/>1 request / 61 s"]
+        Collector["TfiBus.Collector<br/>background worker<br/>1 request / 61 s per API key"]
         DB[("SQLite<br/>collector.db<br/>(WAL mode)")]
         Web["TfiBus.Web<br/>Blazor Server<br/>port 5080"]
         Tunnel["cloudflared<br/>(outbound tunnel)"]
@@ -110,8 +110,11 @@ Design decisions worth knowing:
 
 - Collector and website are separate processes. The website can be restarted or redeployed without losing a
   minute of data, and a website bug cannot stop collection.
-- One request per 61 seconds, shared between feeds. The NTA allows one request per minute per API key, so the
-  collector alternates Vehicles and TripUpdates and fetches Alerts every 30th poll (`PollSchedule.cs`).
+- One request per 61 seconds per API key. The NTA allows one request per minute per key across all feeds
+  (confirmed in writing by NTA API Support, December 2026). With one key the collector alternates Vehicles and
+  TripUpdates and fetches Alerts every 30th poll. With the optional secondary key the two keys take turns every
+  30.5 seconds: the primary key fetches Vehicles every minute, the secondary fetches TripUpdates, with Alerts
+  about every 30 minutes (`PollSchedule.cs`). Only one request is in flight at a time.
 - SQLite in WAL mode. A single file, easy to back up, and WAL lets the website read while the collector writes.
 - Own copy of `gtfs-realtime.proto`. The classes are generated at build time by `Grpc.Tools` with
   `Google.Protobuf`, instead of depending on an unmaintained bindings package.
@@ -157,9 +160,10 @@ environment variable (`:` becomes `__`, e.g. `Collector__DatabasePath`) or on th
 | Setting | Used by | Default | Meaning |
 | --- | --- | --- | --- |
 | `TFI_API_KEY` | Collector | *(none, required)* | NTA API key. Environment variable or `.env` file only. |
+| `TFI_SECONDARY_API_KEY` | Collector | *(none)* | Optional second NTA key; doubles the poll rate. Environment variable or `.env` file only. |
 | `HEALTHCHECK_URL` | Collector | *(none)* | Optional Healthchecks.io ping URL; if unset, no pings are sent. |
 | `Collector:DatabasePath` | Collector, Web | `collector.db` | Path to the SQLite database. |
-| `Collector:PollIntervalSeconds` | Collector | `61` | Seconds between requests. Values below 60 are raised to 60 (NTA limit). |
+| `Collector:PollIntervalSeconds` | Collector | `61` | Seconds between requests with the same key. Values below 60 are raised to 60 (NTA limit). |
 | `Gtfs:StopsPath` | Web | `GTFS_Realtime/stops.txt` | Static stops file. |
 | `Gtfs:RoutesPath` | Web | `GTFS_Realtime/routes.txt` | Static routes file. |
 
@@ -315,8 +319,11 @@ the static `routes.txt`, joined in memory by `route_id`.
   to 100% silent, which almost certainly means they are not tracked rather than not running. A lot of old buses share this issue.
 - Short outages are not excluded. The complete-day rule (500 polls per feed) does not catch a one-hour NTA
   outage; the 24 November 2026 outage raised that day's silent figure to 6.3% against about 4% normally.
-- Positions update about every two minutes, because the NTA's one-request-per-minute limit is shared between feeds.
-  The map refreshes every minute but buses move in jumps.
+- Positions update about once a minute with two API keys (about every two minutes with one), so buses on the map
+  move in jumps rather than smoothly.
+- The poll rate doubled on 18 December 2026, when the secondary key was added. Polling more often can catch a few
+  more briefly-tracked trips, so silent figures from before and after are not exactly comparable. The effect is
+  small: 99.3% of observed trips were already seen five or more times at the old rate.
 - No user accounts yet. Login, roles and an admin area (ASP.NET Core Identity) are planned.
 - Access control is done by Cloudflare Access (an email allow-list), not by the app itself. The app's own login
   and roles are still to come
