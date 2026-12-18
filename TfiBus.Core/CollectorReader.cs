@@ -13,16 +13,6 @@ public class CollectorReader
         _connectionString = $"Data Source={databasePath};Mode=ReadOnly";
     }
 
-    // How many vehicles are currently stored in vehicle_latest.
-    public long CountLatestVehicles()
-    {
-        using SqliteConnection connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM vehicle_latest";
-        return (long)command.ExecuteScalar()!;
-    }
-
     // Minutes since the last successful poll, or null if there has been none.
     public long? MinutesSinceLastSuccessfulPoll()
     {
