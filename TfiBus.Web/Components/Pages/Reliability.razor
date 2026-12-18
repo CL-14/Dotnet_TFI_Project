@@ -14,6 +14,15 @@
     <strong>Silent</strong> trips are ones the NTA still lists as scheduled that no vehicle ever reported.
     These are estimates: a silent trip may be a bus that ran without being tracked.
 </p>
+@if (untrackedRoutes.Count > 0)
+{
+    @* Only shown when some routes were left out, so the figures below are never silently changed. *@
+    <p>
+        Routes where @(ReliabilityCalculator.UntrackedThresholdPercent.ToString("F0"))% or more of trips are silent
+        are left out of these figures: their buses most likely do not send positions at all.
+        They are listed at the bottom of the page.
+    </p>
+}
 
 @* Bootstrap "card": a bordered box with a header. "table-striped" shades every other row,
    "table-responsive" lets the table scroll sideways on a phone instead of breaking the layout. *@
@@ -80,19 +89,62 @@
     </div>
 </section>
 
+@if (untrackedRoutes.Count > 0)
+{
+    <section class="card mb-4">
+        <h2 class="card-header h5">Probably not tracked</h2>
+        <div class="card-body pb-0">
+            <p class="card-text">
+                Almost none of these routes' trips were ever reported. This usually means the buses have no
+                working tracking equipment, not that they did not run, so they are left out of the figures above.
+            </p>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-striped table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Route</th>
+                        <th scope="col" class="text-end">Predicted</th>
+                        <th scope="col" class="text-end">Silent %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (RouteReliability route in untrackedRoutes)
+                    {
+                        <tr>
+                            <td>@route.Name <span class="badge text-bg-secondary">Not tracked</span></td>
+                            <td class="text-end">@route.Predicted.ToString("N0")</td>
+                            <td class="text-end">@(route.SilentPercent.ToString("F1"))%</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
 <p><small>Source: National Transport Authority, provided "as is". Only bus routes (route type 3 in the schedule) are
 included.</small></p>
 
 @code {
     private List<DailyReliability> days = new List<DailyReliability>();
     private List<RouteReliability> worstRoutes = new List<RouteReliability>();
+    private List<RouteReliability> untrackedRoutes = new List<RouteReliability>();
 
     // Reads one row per day and route, then totals them for buses only.
+    // Order matters: the per-route totals over the whole 14 days decide which routes are probably
+    // not tracked, and only then are the daily totals worked out without those routes.
     protected override void OnInitialized()
     {
         List<RouteDayReliability> rows = Reader.GetRouteDayReliability(14, 500);
-        days = ReliabilityCalculator.Daily(rows, RoutesById);
-        worstRoutes = ReliabilityCalculator.ByRoute(rows, RoutesById, 100).Take(15).ToList();
+        List<RouteReliability> allRoutes = ReliabilityCalculator.ByRoute(rows, RoutesById, 100);
+        HashSet<string> untrackedIds = ReliabilityCalculator.UntrackedRouteIds(allRoutes, ReliabilityCalculator.UntrackedThresholdPercent);
+
+        days = ReliabilityCalculator.Daily(rows, RoutesById, untrackedIds);
+        // allRoutes is sorted worst first, so the untracked routes come first; splitting with the
+        // same set keeps both lists in that order.
+        untrackedRoutes = allRoutes.Where(route => untrackedIds.Contains(route.RouteId)).ToList();
+        worstRoutes = allRoutes.Where(route => !untrackedIds.Contains(route.RouteId)).Take(15).ToList();
     }
 
     // The feed's dates look like "20261126"; this shows "Thu 26 Nov 2026" instead.
