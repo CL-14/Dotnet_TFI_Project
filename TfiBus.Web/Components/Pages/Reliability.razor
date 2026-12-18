@@ -45,7 +45,14 @@
                 @foreach (DailyReliability day in days)
                 {
                     <tr>
-                        <td>@FriendlyDate(day.StartDate)</td>
+                        <td>
+                            @FriendlyDate(day.StartDate)
+                            @if (unusualDays.Contains(day.StartDate))
+                            {
+                                @* The footnote below the table explains the badge. *@
+                                <span class="badge text-bg-warning">Unusual *</span>
+                            }
+                        </td>
                         @* "N0" adds thousands separators: 16748 becomes 16,748. "text-end" right-aligns numbers*@
                         <td class="text-end">@day.Predicted.ToString("N0")</td>
                         <td class="text-end">@day.Cancelled.ToString("N0")</td>
@@ -57,6 +64,16 @@
             </tbody>
         </table>
     </div>
+    @if (unusualDays.Count > 0)
+    {
+        <div class="card-footer">
+            <small>
+                * Unusual: at least @(ReliabilityCalculator.UnusualDayFactor.ToString("0.#")) times the silent share
+                of a typical day in this table. A jump like this is more likely a gap in the vehicle tracking
+                (buses that ran but were not reported) than real ghost buses, so treat that day's figure with care.
+            </small>
+        </div>
+    }
 </section>
 
 <section class="card mb-4">
@@ -130,6 +147,7 @@ included.</small></p>
     private List<DailyReliability> days = new List<DailyReliability>();
     private List<RouteReliability> worstRoutes = new List<RouteReliability>();
     private List<RouteReliability> untrackedRoutes = new List<RouteReliability>();
+    private HashSet<string> unusualDays = new HashSet<string>();
 
     // Reads one row per day and route, then totals them for buses only.
     // Order matters: the per-route totals over the whole 14 days decide which routes are probably
@@ -141,6 +159,10 @@ included.</small></p>
         HashSet<string> untrackedIds = ReliabilityCalculator.UntrackedRouteIds(allRoutes, ReliabilityCalculator.UntrackedThresholdPercent);
 
         days = ReliabilityCalculator.Daily(rows, RoutesById, untrackedIds);
+        // Worked out after the untracked routes are removed, so a dark route cannot make every
+        // day look alike and hide a real outage.
+        unusualDays = ReliabilityCalculator.UnusualDays(days, ReliabilityCalculator.UnusualDayFactor,
+                                                        ReliabilityCalculator.MinDaysForUnusual);
         // allRoutes is sorted worst first, so the untracked routes come first; splitting with the
         // same set keeps both lists in that order.
         untrackedRoutes = allRoutes.Where(route => untrackedIds.Contains(route.RouteId)).ToList();

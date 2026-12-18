@@ -72,6 +72,58 @@ public class ReliabilityCalculatorTests
         Assert.Equal(4, withoutDark[0].Silent);        // so 4% instead of 36%
     }
     // The LoadRoutes method reads the route type and names from a CSV file.
+    // Builds a day with the given silent percentage out of 1,000 predicted trips.
+    private static DailyReliability Day(string date, int silentPerThousand)
+    {
+        return new DailyReliability { StartDate = date, Predicted = 1000, Silent = silentPerThousand };
+    }
+
+    [Fact]
+    public void UnusualDays_FlagsDaysWellAboveTheMedian()
+    {
+        // Median of 3.8, 3.9, 4.0, 4.1 and 12.7 is 4.0, so the limit is 1.5 x 4.0 = 6.0%.
+        List<DailyReliability> days = new List<DailyReliability>
+        {
+            Day("20261210", 40), Day("20261211", 41), Day("20261212", 39),
+            Day("20261213", 38), Day("20261214", 127)
+        };
+
+        HashSet<string> unusual = ReliabilityCalculator.UnusualDays(days, ReliabilityCalculator.UnusualDayFactor,
+                                                                    ReliabilityCalculator.MinDaysForUnusual);
+
+        Assert.Single(unusual);
+        Assert.Contains("20261214", unusual);
+    }
+
+    [Fact]
+    public void UnusualDays_UsesTheAverageOfTheTwoMiddleDays_WhenTheCountIsEven()
+    {
+        // Sorted: 2, 4, 6, 8, 10, 20 -> median (6 + 8) / 2 = 7%, limit 10.5%: only the 20% day.
+        // (Taking only the lower middle value, 6, would give a 9% limit and wrongly flag the 10% day.)
+        List<DailyReliability> days = new List<DailyReliability>
+        {
+            Day("D1", 20), Day("D2", 40), Day("D3", 60), Day("D4", 80), Day("D5", 100), Day("D6", 200)
+        };
+
+        HashSet<string> unusual = ReliabilityCalculator.UnusualDays(days, 1.5, 5);
+
+        Assert.Single(unusual);
+        Assert.Contains("D6", unusual);
+    }
+
+    [Fact]
+    public void UnusualDays_FlagsNothing_WithTooFewDaysOrNoSilentTrips()
+    {
+        List<DailyReliability> fewDays = new List<DailyReliability> { Day("D1", 40), Day("D2", 40), Day("D3", 200) };
+        List<DailyReliability> allZero = new List<DailyReliability>
+        {
+            Day("D1", 0), Day("D2", 0), Day("D3", 0), Day("D4", 0), Day("D5", 0)
+        };
+
+        Assert.Empty(ReliabilityCalculator.UnusualDays(fewDays, 1.5, 5));
+        Assert.Empty(ReliabilityCalculator.UnusualDays(allZero, 1.5, 5));
+    }
+
     [Fact]
     public void LoadRoutes_ReadsRouteTypeAndNames()
     {

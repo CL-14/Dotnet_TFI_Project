@@ -97,4 +97,48 @@ public static class ReliabilityCalculator
         }
         return untracked;
     }
+
+    // A day is "unusual" when its silent share is at least this many times the median day.
+    // Known tracking outages stood out clearly (24 Nov: 6.3% against about 3.8%; 14 Dec: 12.7%
+    // against about 3.9%), while normal days stay within about 1.3 times the median.
+    public const double UnusualDayFactor = 1.5;
+
+    // With fewer days than this the median says too little, so no day is flagged.
+    public const int MinDaysForUnusual = 5;
+
+    // The dates (StartDate) of days whose silent share is at least factor times the median day.
+    // The median (the middle value once sorted) is used rather than the average, because one very
+    // bad day would pull the average up and could hide itself; the median barely moves.
+    // A flagged day is not removed from the figures: it is only marked, so the page can say it
+    // may be a tracking outage rather than real ghost buses.
+    public static HashSet<string> UnusualDays(List<DailyReliability> days, double factor, int minDays)
+    {
+        HashSet<string> unusual = new HashSet<string>();
+        if (days.Count < minDays) { return unusual; }
+
+        double median = Median(days);
+        if (median == 0) { return unusual; }   // no silent trips at all: nothing to compare with
+
+        foreach (DailyReliability day in days)
+        {
+            if (day.SilentPercent >= factor * median)
+            {
+                unusual.Add(day.StartDate);
+            }
+        }
+        return unusual;
+    }
+
+    // The middle silent percentage once the days are sorted. With an even number of days there
+    // are two middle values, so their average is used.
+    private static double Median(List<DailyReliability> days)
+    {
+        List<double> values = new List<double>();
+        foreach (DailyReliability day in days) { values.Add(day.SilentPercent); }
+        values.Sort();
+
+        int middle = values.Count / 2;   // integer division: 5 / 2 is 2
+        if (values.Count % 2 == 1) { return values[middle]; }
+        return (values[middle - 1] + values[middle]) / 2;
+    }
 }
