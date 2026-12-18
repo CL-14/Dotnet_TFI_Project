@@ -12,9 +12,9 @@ public class CollectorReaderTests : IDisposable
         }
     }
 
-    // The collector reader should be able to count the number of vehicles in the latest snapshot,
+    // The collector reader should read back every vehicle in the latest snapshot, and find the last good poll.
     [Fact]
-    public void Reader_CountsVehiclesAndFindsLastSuccessfulPoll()
+    public void Reader_ReadsVehiclesAndFindsLastSuccessfulPoll()
     {
         CollectorDatabase db = new CollectorDatabase(_dbPath);
         db.CreateTables();
@@ -26,7 +26,7 @@ public class CollectorReaderTests : IDisposable
 
         CollectorReader reader = new CollectorReader(_dbPath);
 
-        Assert.Equal(2, reader.CountLatestVehicles());
+        Assert.Equal(2, reader.GetLatestVehicles().Count);
         Assert.Equal(0, reader.MinutesSinceLastSuccessfulPoll());   // the poll was just now
     }
 

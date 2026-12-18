@@ -1,5 +1,6 @@
 ﻿@page "/"
 @inject CollectorReader Reader
+@inject Dictionary<string, RouteInfo> RoutesById
 
 <PageTitle>Where Is That Ghost Bus?</PageTitle>
 
@@ -49,13 +50,16 @@
 </p>
 
 @code {
-    private long vehicleCount;
+    private int vehicleCount;
     private int alertCount;
 
     // Runs once when the page is created: reads the numbers shown on the cards.
+    // The bus count goes through the same BuildMapVehicles filter as the live map (buses only,
+    // valid positions only), so the number here always matches the number of dots on the map.
     protected override void OnInitialized()
     {
-        vehicleCount = Reader.CountLatestVehicles();
+        List<VehicleSnapshot> snapshots = Reader.GetLatestVehicles();
+        vehicleCount = BusLogic.BuildMapVehicles(snapshots, RoutesById).Count;
         alertCount = Reader.GetCurrentAlerts().Count;
     }
 }
