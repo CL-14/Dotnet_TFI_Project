@@ -10,7 +10,8 @@ public class Worker : BackgroundService
 {
     private readonly ILogger<Worker> _logger;
     private readonly IConfiguration _configuration;
-    private readonly FeedClient _feedClient;
+    // One FeedClient per API key: index 0 is the primary key, index 1 (if present) the secondary.
+    private readonly List<FeedClient> _feedClients;
     private readonly CollectorDatabase _database;
 
     private readonly HealthcheckPinger _healthcheck;
@@ -36,13 +37,13 @@ public class Worker : BackgroundService
         }
     }
 
-    // The host supplies all four (dependency injection).
+    // The host supplies all of these (dependency injection).
     public Worker(ILogger<Worker> logger, IConfiguration configuration,
-                  FeedClient feedClient, CollectorDatabase database, HealthcheckPinger healthcheck)
+                  List<FeedClient> feedClients, CollectorDatabase database, HealthcheckPinger healthcheck)
     {
         _logger = logger;
         _configuration = configuration;
-        _feedClient = feedClient;
+        _feedClients = feedClients;
         _database = database;
         _healthcheck = healthcheck;
     }
@@ -60,21 +61,28 @@ public class Worker : BackgroundService
             _logger.LogWarning("PollIntervalSeconds is {Configured}, below the NTA limit; using 60.", configured);
         }
 
+        // With two keys they take turns, so waiting half the interval between polls still uses
+        // each key only once per interval. "/ 2.0" (not "/ 2") keeps the half second: 61 / 2.0 is 30.5.
+        int keyCount = _feedClients.Count;
+        double delaySeconds = keyCount >= 2 ? intervalSeconds / 2.0 : intervalSeconds;
+
         // Creates the tables on first run; does nothing if they exist. A bad path stops the program here.
         _database.CreateTables();
-        _logger.LogInformation("Collector started, polling every {Seconds} seconds.", intervalSeconds);
+        _logger.LogInformation("Collector started with {Keys} API key(s), polling every {Seconds} seconds.",
+                               keyCount, delaySeconds);
 
-        // The main loop: pick the feed, poll it, wait the configured interval, repeat.
+        // The main loop: pick the feed and key, poll, wait, repeat. Only one request is ever in
+        // flight, so two polls can never write to the database at the same time.
         long pollNumber = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
-            FeedKind feed = PollSchedule.FeedFor(pollNumber);
-            int extraDelaySeconds = await PollOnceAsync(feed);
+            PollStep step = PollSchedule.StepFor(pollNumber, keyCount);
+            int extraDelaySeconds = await PollOnceAsync(step.Feed, _feedClients[step.KeyIndex]);
             pollNumber++;
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(intervalSeconds + extraDelaySeconds), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds + extraDelaySeconds), stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -87,13 +95,13 @@ public class Worker : BackgroundService
 
     // Fetches and stores one feed. Returns how many extra seconds to wait before the next poll.
     // "async Task<int>" means: this method awaits things and eventually produces an int.
-    private async Task<int> PollOnceAsync(FeedKind feed)
+    private async Task<int> PollOnceAsync(FeedKind feed, FeedClient client)
     {
         long polledAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();   // seconds since 1 Jan 1970, UTC
 
         try
         {
-            int records = await FetchAndStoreAsync(feed, polledAt);
+            int records = await FetchAndStoreAsync(feed, client, polledAt);
             SafeLogPoll(feed, true, 200, records, null, polledAt);
             _logger.LogInformation("Stored {Feed}: {Count} records.", feed, records);
             await PingHealthcheckAsync();
@@ -144,13 +152,13 @@ public class Worker : BackgroundService
     }
 
     // Fetches one feed, converts it with the mappers and writes it. Returns how many records were stored.
-    private async Task<int> FetchAndStoreAsync(FeedKind feed, long polledAt)
+    private async Task<int> FetchAndStoreAsync(FeedKind feed, FeedClient client, long polledAt)
     {
         switch (feed)
         {
             case FeedKind.Vehicles:
                 {
-                    FeedMessage message = await _feedClient.GetVehicleFeedAsync();
+                    FeedMessage message = await client.GetVehicleFeedAsync();
                     List<VehicleSnapshot> vehicles = FeedMapper.MapVehicles(message);
                     _database.ReplaceLatestVehicles(vehicles, polledAt);
                     _database.RecordObservedTrips(FeedMapper.ToObservedTrips(vehicles), polledAt);
@@ -158,14 +166,14 @@ public class Worker : BackgroundService
                 }
             case FeedKind.TripUpdates:
                 {
-                    FeedMessage message = await _feedClient.GetTripUpdatesFeedAsync();
+                    FeedMessage message = await client.GetTripUpdatesFeedAsync();
                     List<PredictedTrip> trips = FeedMapper.MapTripUpdates(message);
                     _database.RecordPredictedTrips(trips, polledAt);
                     return trips.Count;
                 }
             default:   // FeedKind.Alerts
                 {
-                    FeedMessage message = await _feedClient.GetAlertsFeedAsync();
+                    FeedMessage message = await client.GetAlertsFeedAsync();
                     List<AlertRecord> alerts = FeedMapper.MapAlerts(message);
                     _database.ReplaceCurrentAlerts(alerts, polledAt);
                     return alerts.Count;
