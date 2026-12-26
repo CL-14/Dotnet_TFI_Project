@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TfiBus.Core\TfiBus.Core.csproj" />
+    <!-- The website project, for testing its account code (IdentitySeeder). -->
+    <ProjectReference Include="..\TfiBus.Web\TfiBus.Web.csproj" />
   </ItemGroup>
 
 </Project>

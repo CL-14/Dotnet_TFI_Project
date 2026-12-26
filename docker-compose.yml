@@ -28,6 +28,10 @@ services:
       Gtfs__RoutesPath: /gtfs/routes.txt
       # The website's own database (contributor accounts), in its own folder (see volumes below)
       ConnectionStrings__AppDb: Data Source=/appdata/app.db
+      # The account made Admin at start-up. Compose fills these in from .env; only these two values are
+      # passed to the website, not the API keys.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - ./data:/data # the collector's database; the site opens it read-only
       # The website's own database. A separate folder because ./data belongs to root (the collector
