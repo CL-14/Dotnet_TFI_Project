@@ -61,8 +61,16 @@ Rules that keep the figures honest:
 - Only complete days are counted: days with at least 500 successful polls of each feed. A day when the
   collector was down would otherwise look like a day full of ghost buses.
 - Only buses are counted (route type 3 in `routes.txt`); the feeds also contain rail and Luas.
+- Routes with 80% or more silent trips over the period are labelled "probably not tracked" and left out of the
+  figures: their buses most likely send no positions at all. They are listed separately on the page.
+- Days whose silent share is at least 1.5 times the median day are marked "unusual": such a jump is more likely
+  a gap in vehicle tracking than real ghost buses. They are marked, not removed.
 - These are estimates: a silent trip may be a bus that ran without sending its position. See
   [Known limitations](#known-limitations).
+
+The figures are compared with the NTA's own published reliability figures (the "lost kilometre rate") in
+[docs/validation.md](docs/validation.md). In short, the silent share is roughly twice the official rate,
+which suggests that many silent trips are tracking gaps rather than buses that did not run.
 
 The calculation lives in `TfiBus.Core/ReliabilityCalculator.cs` and `CollectorReader.GetRouteDayReliability`,
 and is covered by unit tests.
