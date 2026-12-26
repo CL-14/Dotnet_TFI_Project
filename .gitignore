@@ -38,6 +38,7 @@ gtfs/
 
 #server files
 data/
+appdata/
 backups/
 
 # ASP.NET Core / Razor Pages extras
