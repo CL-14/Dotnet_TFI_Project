@@ -38,6 +38,33 @@
                 <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Alerts
             </NavLink>
         </div>
+
+        @* Shows different links depending on whether someone is logged in. This only tidies the menu;
+           the real protection is the [Authorize] attribute on each restricted page. *@
+        <AuthorizeView>
+            <Authorized>
+                <div class="nav-item px-3">
+                    <span class="nav-link">@context.User.Identity?.Name</span>
+                </div>
+                <div class="nav-item px-3">
+                    @* Logging out removes a cookie, so it is a normal form post to /Account/Logout
+                       (Account/IdentityEndpoints.cs). AntiforgeryToken proves the form came from this site. *@
+                    <form action="Account/Logout" method="post">
+                        <AntiforgeryToken />
+                        <button type="submit" class="nav-link">
+                            <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Log out
+                        </button>
+                    </form>
+                </div>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="Account/Login">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Contribute
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
     </nav>
 </div>
 

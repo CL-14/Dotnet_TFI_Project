@@ -13,11 +13,11 @@
     <link rel="stylesheet" href="@Assets["TfiBus.Web.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
-    <HeadOutlet @rendermode="InteractiveServer" />
+    <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="PageRenderMode" />
     <ReconnectModal />
     @* Leaflet (the map library) first, then our map code that uses it. *@
     <script src="@Assets["lib/leaflet/dist/leaflet.js"]"></script>
@@ -26,3 +26,15 @@
 </body>
 
 </html>
+
+@code {
+    // The current HTTP request. App.razor is always rendered on the server first, so it is available here.
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // Every page is interactive (InteractiveServer), except the account pages: those are marked
+    // [ExcludeFromInteractiveRouting] (Account/Pages/_Imports.razor) because logging in sets a cookie,
+    // which needs a normal HTTP response. For them this returns null, meaning "plain HTML, no live connection".
+    private IComponentRenderMode? PageRenderMode =>
+        HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
+}
