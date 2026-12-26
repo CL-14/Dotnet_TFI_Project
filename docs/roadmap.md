@@ -10,8 +10,8 @@ In this order, because each step depends on the one before.
 | Weeks | Work | Issues |
 | --- | --- | --- |
 | Holidays | Identity design note ([identity-design.md](identity-design.md)), design-decision log, confirm the deadline and submission contents with the college | — |
-| 1–3 | Login with ASP.NET Core Identity: Admin and Standard roles, admin page to create, edit and deactivate users, protected pages, session expiry. Brings in EF Core migrations. | #28 |
-| 4–5 | Favourite stops (create, view, delete, with validation); admin-only collector status page | #14, #25 |
+| 1–3 | Login with ASP.NET Core Identity, for contributors only (the public never logs in): Admin and Contributor roles, admin page to create, edit and deactivate users, protected pages, session expiry. Brings in EF Core migrations. | #28 |
+| 4–5 | Missed-bus reports from contributors, with admin approval (create, view, edit, delete, validation); favourite stops in the browser; admin-only collector status page | #31, #14, #25 |
 | 6–7 | UI redesign and accessibility pass (labels, keyboard, contrast, semantic HTML) | — |
 | 8 | Playwright end-to-end tests; classmate testing through GitHub Issues | — |
 | 9 | Feature freeze: documentation, final report, demo rehearsal, make the site public | #17 |
@@ -39,4 +39,5 @@ Apache-2.0), an Irish live tracker. Only ideas are taken, no code.
 * Second-city collector for validation: Wellington first, then Helsinki.
 * Reliability by time of day and over a chosen date range (#20, #21); CSV export (#22).
 * A small Angular (TypeScript) page, as suggested by the supervisor.
-* Stretch stories: rate a route, route recommendations, report a missed bus (#29–#31).
+* Stretch stories: rate a route, route recommendations (#29, #30).
+* Compare missed-bus reports with silent trips, as a validation from real passengers.
