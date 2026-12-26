@@ -26,11 +26,14 @@ services:
       Collector__DatabasePath: /data/collector.db
       Gtfs__StopsPath: /gtfs/stops.txt
       Gtfs__RoutesPath: /gtfs/routes.txt
-      # The website's own database (contributor accounts), next to collector.db so it is backed up too
-      ConnectionStrings__AppDb: Data Source=/data/app.db
+      # The website's own database (contributor accounts), in its own folder (see volumes below)
+      ConnectionStrings__AppDb: Data Source=/appdata/app.db
     volumes:
-      # The collector's database, which the site opens read-only, and the site's own app.db
-      - ./data:/data
+      - ./data:/data # the collector's database; the site opens it read-only
+      # The website's own database. A separate folder because ./data belongs to root (the collector
+      # runs as root), and this container runs as user 1000, which cannot create files there.
+      # The folder must exist before starting, owned by user 1000: mkdir -p appdata
+      - ./appdata:/appdata
       - ./gtfs:/gtfs:ro # the two static files, mounted read-only
   cloudflared:
     # Cloudflare Tunnel: makes the website reachable at a public HTTPS address.
