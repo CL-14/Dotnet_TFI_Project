@@ -1,6 +1,8 @@
 @page "/reliability"
 @using System.Globalization
+@using Microsoft.Extensions.Caching.Memory
 @inject CollectorReader Reader
+@inject IMemoryCache Cache
 @inject Dictionary<string, RouteInfo> RoutesById
 
 <PageTitle>Reliability</PageTitle>
@@ -140,8 +142,7 @@
     </section>
 }
 
-<p><small>Source: National Transport Authority, provided "as is". Only bus routes (route type 3 in the schedule) are
-included.</small></p>
+<p><small>Only bus routes (route type 3 in the schedule) are included.</small></p>
 
 @code {
     private List<DailyReliability> days = new List<DailyReliability>();
@@ -154,7 +155,7 @@ included.</small></p>
     // not tracked, and only then are the daily totals worked out without those routes.
     protected override void OnInitialized()
     {
-        List<RouteDayReliability> rows = Reader.GetRouteDayReliability(14, 500);
+        List<RouteDayReliability> rows = GetRowsCached();
         List<RouteReliability> allRoutes = ReliabilityCalculator.ByRoute(rows, RoutesById, 100);
         HashSet<string> untrackedIds = ReliabilityCalculator.UntrackedRouteIds(allRoutes, ReliabilityCalculator.UntrackedThresholdPercent);
 
@@ -167,6 +168,23 @@ included.</small></p>
         // same set keeps both lists in that order.
         untrackedRoutes = allRoutes.Where(route => untrackedIds.Contains(route.RouteId)).ToList();
         worstRoutes = allRoutes.Where(route => !untrackedIds.Contains(route.RouteId)).Take(15).ToList();
+    }
+
+    // The database rows for the last 14 complete days, kept in the memory cache for 10 minutes.
+    // Only finished days are shown, so the figures change once a day; without the cache, every
+    // visit would run the heaviest query in the app twice (Blazor runs OnInitialized once while
+    // prerendering the page and again when the live connection starts).
+    // GetOrCreate returns the cached value if there is one, otherwise runs the code inside and
+    // stores its result. The key includes today's date, so a new day never reuses yesterday's rows.
+    private List<RouteDayReliability> GetRowsCached()
+    {
+        string key = "reliability-rows-" + DateTime.UtcNow.ToString("yyyyMMdd");
+        List<RouteDayReliability>? rows = Cache.GetOrCreate(key, entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
+            return Reader.GetRouteDayReliability(14, 500);
+        });
+        return rows ?? new List<RouteDayReliability>();
     }
 
     // The feed's dates look like "20261126"; this shows "Thu 26 Nov 2026" instead.

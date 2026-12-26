@@ -6,9 +6,9 @@
 
 @* "form-label"/"form-control" are Bootstrap's styles for a labelled text box. *@
 <div class="mb-3">
-    <label for="query" class="form-label">Stop name:</label>
+    <label for="query" class="form-label">Stop name or code:</label>
     @* oninput updates the results on every keystroke instead of when the box loses focus *@
-    <input id="query" class="form-control" @bind="query" @bind:event="oninput" placeholder="e.g. Westmoreland" />
+    <input id="query" class="form-control" @bind="query" @bind:event="oninput" placeholder="e.g. Westmoreland or 317" />
 </div>
 
 @if (results.Count == 0 && query.Trim() != "")
@@ -36,5 +36,5 @@ else if (results.Count > 0)
     private string query = "";
 
     // Recomputed each time the page renders, using the tested search function.
-    private List<Stop> results => BusLogic.SearchStopsByName(query, StopsByCode);
+    private List<Stop> results => BusLogic.SearchStops(query, StopsByCode);
 }

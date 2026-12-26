@@ -69,6 +69,9 @@ public class CollectorReader
                        SUM(CASE WHEN feed = 'Vehicles' AND ok = 1 THEN 1 ELSE 0 END) AS vehicle_polls,
                        SUM(CASE WHEN feed = 'TripUpdates' AND ok = 1 THEN 1 ELSE 0 END) AS trip_polls
                 FROM poll_log
+                -- Only the polls from the period shown (plus one spare day), so the cost stays the
+                -- same however long the collector has been running, instead of growing every day.
+                WHERE polled_at >= CAST(strftime('%s', 'now', $pollOffset) AS INTEGER)
                 GROUP BY poll_day
             )
             SELECT p.start_date, p.route_id,
@@ -84,6 +87,7 @@ public class CollectorReader
               AND p.start_date < strftime('%Y%m%d', 'now')
             GROUP BY p.start_date, p.route_id";
         command.Parameters.AddWithValue("$offset", $"-{daysBack} days");
+        command.Parameters.AddWithValue("$pollOffset", $"-{daysBack + 1} days");
         command.Parameters.AddWithValue("$minPolls", minPollsPerFeed);
 
         using SqliteDataReader reader = command.ExecuteReader();
