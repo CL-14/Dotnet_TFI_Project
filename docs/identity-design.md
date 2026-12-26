@@ -1,6 +1,8 @@
 # Design note: user accounts and roles (ASP.NET Core Identity)
 
-Status: **proposal**, to build in semester 2, weeks 1–3 (GitHub issue #28). Written December 2026.
+Status: **proposal**, to build in semester 2, weeks 1–3 (GitHub issue #28). Written December 2026, updated
+26 December 2026 with the account model in section 2. To confirm with the supervisor that a "Contributor"
+role satisfies the "Standard user" requirement.
 
 ## 1. What is needed and why
 
@@ -12,14 +14,28 @@ The college's minimum technical standards require:
 * rules **enforced on the server** for pages and any API, not only by hiding links;
 * **session expiry**, shown working in the demo.
 
-Accounts also unlock the features that need them: favourite stops for Standard users (#14) and an
-admin-only collector status page (#25).
+## 2. Account model: accounts are for contributors, not commuters
 
-## 2. What stays public
+The app is meant to be "get in, get out": **commuters never need an account, and nothing about them is
+tracked.** Accounts exist only for people who choose to contribute.
 
-Every page that exists today (Home, Stops, Stop detail, Live map, Reliability, Alerts) **stays open without
-an account** (story US12, #17). Logging in only adds things: favourites for Standard users, and the admin
-pages for Admins. A visitor checking a bus never has to register.
+| Who | Account | What they can do |
+| --- | --- | --- |
+| **Visitor** | none | Everything that exists today (Home, Stops, Stop detail, Live map, Reliability, Alerts). **Favourite stops are kept in the visitor's own browser** (`localStorage`), so nothing personal reaches the server (#14). |
+| **Contributor** (the "Standard user" role) | optional, self-registered | Report a missed bus (#31), and suggest a note on a day (for example "14 Dec: tracking gap 05:00–09:00"). Can view, edit and delete their own reports. |
+| **Admin** | created at start-up | Approve or reject reports and notes, deactivate accounts (for example spam), see the collector status page (#25). |
+
+Why this model:
+
+* **Privacy by design.** The only personal data stored is the email address of contributors, who sign up on
+  purpose. The register page says clearly that an account is **not needed** to use the app, only to
+  contribute, and includes a short privacy note (what is stored and why).
+* **The reports are useful research data.** A report such as "the 27B never came to stop 317 at 08:10" can be
+  compared with whether the collector marked that trip as silent: a check of the method against what
+  passengers actually saw, next to the NTA figures in [validation.md](validation.md).
+* **Every required feature has a real purpose.** Contributor CRUD covers the "CRUD that serves a real
+  workflow" standard with validation and migrations; deactivation exists because open sign-up attracts spam;
+  approval keeps unchecked reports off the public pages.
 
 ## 3. Approach: start from Microsoft's own template
 
@@ -63,19 +79,19 @@ Reasons:
 
 ## 5. Roles and the first Admin
 
-* Roles: `Admin` and `Standard`. New accounts get `Standard`.
+* Roles: `Admin` and `Contributor` (the "Standard user" of the college standards). New accounts get
+  `Contributor`.
 * At startup the app creates the two roles if they are missing. If no Admin exists, it creates one from
   two settings, **`ADMIN_EMAIL` and `ADMIN_PASSWORD`**, read from the environment (`.env` on the server).
   They are never committed; `.env.example` lists them empty.
 
-## 6. Registration and email (decision needed)
+## 6. Registration and email
 
-The template sets `RequireConfirmedAccount = true` but registers `IdentityNoOpEmailSender`, which **sends no
-emails**. As generated, a new user could never confirm their account. Options:
-
-1. **Self-registration without email confirmation** (recommended for now): anyone can create a Standard
-   account; the limitation is documented. A real email sender can come later.
-2. **Admin-created accounts only**: no public registration at all.
+Decided: **open self-registration, without email confirmation for now.** The template sets
+`RequireConfirmedAccount = true` but registers `IdentityNoOpEmailSender`, which sends no emails, so as
+generated a new user could never confirm their account. Confirmation is therefore switched off, and the
+limitation is documented. Spam is handled by admin approval of reports, account deactivation, and
+Cloudflare in front of the site. A real email sender can be added later.
 
 ## 7. Deactivating a user
 
@@ -92,7 +108,10 @@ This must be covered by a test.
 
 ## 8. Enforcement on the server
 
-* Admin pages: `@attribute [Authorize(Roles = "Admin")]`. Favourites: `@attribute [Authorize]`.
+* Admin pages: `@attribute [Authorize(Roles = "Admin")]`. Contributor pages (submit and manage reports):
+  `@attribute [Authorize]`.
+* A contributor can only edit or delete **their own** reports: the server checks the report's owner on every
+  change, not only the page.
 * `AuthorizeRouteView` (from the template) refuses those pages to anyone without the right role, whatever
   links they type.
 * `AuthorizeView` hides the admin links in the menu. This is **only for tidiness**; the attribute is the real
@@ -120,12 +139,15 @@ settings shows a user being sent back to the login page.
 3. **Cloudflare Access.** While the site is private, visitors log in twice (Cloudflare's email code, then the
    app). This goes away when the site becomes public.
 
-## 11. Build plan: four small pull requests
+## 11. Build plan: five small pull requests
 
 1. Identity from the template, `app.db`, first migration; login, register and logout work; render-mode fix.
 2. Roles, seeding of roles and the first Admin, and an empty Admin page protected by `[Authorize(Roles = "Admin")]`.
+   Register page text: account optional, only to contribute, plus the privacy note.
 3. User management page: list users, create a user, change role, deactivate and reactivate.
-4. Cookie lifetime from configuration, Data Protection keys in the `/data` volume, `app.db` added to backups,
+4. Missed-bus reports: contributors create, view, edit and delete their own; the admin approves or rejects
+   them. Day notes follow the same pattern.
+5. Cookie lifetime from configuration, Data Protection keys in the `/data` volume, `app.db` added to backups,
    README updated.
 
 Tests: unit tests for seeding and deactivation (including the lockout date), and Playwright tests for login,
@@ -133,7 +155,7 @@ access denied and session expiry in week 8.
 
 ## 12. Open questions
 
-* Self-registration without email confirmation, or admin-created accounts only? (section 6)
+* Does the supervisor accept "Contributor" as the "Standard user" role? (To ask John.)
 * Session length in production: 30 minutes sliding, or longer?
 
 ## Sources
