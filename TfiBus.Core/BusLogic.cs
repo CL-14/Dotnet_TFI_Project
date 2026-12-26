@@ -139,29 +139,33 @@ public static class BusLogic
         return result;
     }
 
-    // Return every stop whose name contains the query text, it also ignores upper/lower case
-    // List<Stop> is a resizable list of Stop objects
-    public static List<Stop> SearchStopsByName(string query, Dictionary<string, Stop> stopDict)
+    // Returns the stops whose name contains the query, or whose stop code is exactly the query,
+    // ignoring upper/lower case. A stop whose code matches exactly comes first, because someone who
+    // types a code (the number on the stop's pole) already knows which stop they want.
+    // List<Stop> is a resizable list of Stop objects.
+    public static List<Stop> SearchStops(string query, Dictionary<string, Stop> stopDict)
     {
-        List<Stop> results = new List<Stop>(); // Initialize an empty list to hold the results
+        List<Stop> results = new List<Stop>();
 
         // Guard clause: without this, an empty query would match EVERY stop,
         // because every string "contains" an empty string.
         if (string.IsNullOrWhiteSpace(query))
         {
-            return results; // show an empty list
+            return results;
         }
 
-        //remove blank spaces from the begining and the and, like " test " to "test"
+        // Removes spaces from the beginning and the end: " 317 " becomes "317".
         string cleanQuery = query.Trim();
 
-
-        foreach (Stop stop in stopDict.Values) // Iterate over the values of the dictionary, which are Stop objects
+        foreach (Stop stop in stopDict.Values)
         {
-            // Check if the stop name contains the query string, ignoring case
-            if (stop.StopName.Contains(cleanQuery, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(stop.StopCode, cleanQuery, StringComparison.OrdinalIgnoreCase))
             {
-                results.Add(stop); // Equivalent to Python's to append
+                results.Insert(0, stop);   // exact code match: put it at the top of the list
+            }
+            else if (stop.StopName.Contains(cleanQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                results.Add(stop);
             }
         }
 

@@ -50,7 +50,7 @@ public class FeedClient
         //the exception carries the status code, so the caller can reach to each one.
         response.EnsureSuccessStatusCode();
 
-        //reads he body as a stram of bytes
+        //reads the body as a stream of bytes
         //the feed is binary, can't be treated as text.
         using Stream body = await response.Content.ReadAsStreamAsync();
 

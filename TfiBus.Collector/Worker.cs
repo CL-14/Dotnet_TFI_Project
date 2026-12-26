@@ -5,7 +5,7 @@ using TransitRealtime;
 
 namespace TfiBus.Collector;
 
-//Background servvice is the class for a loop that runs for as long as the program does, just a self reminder (:
+// BackgroundService is the base class for a loop that runs for as long as the program does.
 public class Worker : BackgroundService
 {
     private readonly ILogger<Worker> _logger;
