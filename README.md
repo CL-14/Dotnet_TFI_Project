@@ -170,6 +170,9 @@ environment variable (`:` becomes `__`, e.g. `Collector__DatabasePath`) or on th
 | `TFI_API_KEY` | Collector | *(none, required)* | NTA API key. Environment variable or `.env` file only. |
 | `TFI_SECONDARY_API_KEY` | Collector | *(none)* | Optional second NTA key; doubles the poll rate. Environment variable or `.env` file only. |
 | `HEALTHCHECK_URL` | Collector | *(none)* | Optional Healthchecks.io ping URL; if unset, no pings are sent. |
+| `ADMIN_EMAIL` | Web | *(none)* | Account made Admin at start-up (created if missing). Environment variable or `.env` file only. |
+| `ADMIN_PASSWORD` | Web | *(none)* | Password used only when the `ADMIN_EMAIL` account has to be created. Environment variable or `.env` file only. |
+| `ConnectionStrings:AppDb` | Web | `Data Source=app.db` | The website's own database (accounts). In Docker: `/appdata/app.db`; the `appdata` folder must exist and belong to user 1000 before the first start. |
 | `Collector:DatabasePath` | Collector, Web | `collector.db` | Path to the SQLite database. |
 | `Collector:PollIntervalSeconds` | Collector | `61` | Seconds between requests with the same key. Values below 60 are raised to 60 (NTA limit). |
 | `Gtfs:StopsPath` | Web | `GTFS_Realtime/stops.txt` | Static stops file. |

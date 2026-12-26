@@ -1,4 +1,4 @@
-@page "/Account/Register"
+﻿@page "/Account/Register"
 
 @* Adapted from Microsoft's Blazor Identity template, without email confirmation and external logins
    (docs/identity-design.md, section 6). *@
@@ -85,6 +85,8 @@
             return;
         }
 
+        // Every new account is a Contributor. Only the start-up seeder makes Admins.
+        await UserManager.AddToRoleAsync(user, AppRoles.Contributor);
         Logger.LogInformation("A new contributor account was created.");
 
         // Logged in straight away. isPersistent: false means the login ends when the browser is closed.
