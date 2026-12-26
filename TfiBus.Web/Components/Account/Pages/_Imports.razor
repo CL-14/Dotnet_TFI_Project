@@ -1,0 +1,5 @@
+@using TfiBus.Web.Components.Account.Shared
+@* Every page in this folder is rendered as a plain HTTP page, never interactive: logging in and
+   registering set a cookie, and a cookie can only be set on a normal HTTP response, not over
+   Blazor's live connection. App.razor reads this attribute and turns interactivity off for these pages. *@
+@attribute [ExcludeFromInteractiveRouting]

@@ -1,0 +1,34 @@
+@* Adapted from Microsoft's Blazor Identity template.
+   Shows a message in a coloured box: red if it starts with "Error", green otherwise. The message is
+   either passed in directly, or read once from the short-lived cookie set by IdentityRedirectManager. *@
+@if (!string.IsNullOrEmpty(DisplayMessage))
+{
+    string statusMessageClass = DisplayMessage.StartsWith("Error") ? "danger" : "success";
+    <div class="alert alert-@statusMessageClass" role="alert">
+        @DisplayMessage
+    </div>
+}
+
+@code {
+    private string? messageFromCookie;
+
+    [Parameter]
+    public string? Message { get; set; }
+
+    // Only available because account pages are not interactive: they run as normal HTTP requests.
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string? DisplayMessage => Message ?? messageFromCookie;
+
+    protected override void OnInitialized()
+    {
+        messageFromCookie = HttpContext.Request.Cookies[IdentityRedirectManager.StatusCookieName];
+
+        if (messageFromCookie is not null)
+        {
+            // Read once, then deleted, so the message does not appear again on the next page.
+            HttpContext.Response.Cookies.Delete(IdentityRedirectManager.StatusCookieName);
+        }
+    }
+}

@@ -1,0 +1,12 @@
+@* Adapted from Microsoft's Blazor Identity template.
+   Shown by Routes.razor when a page needs a login and the visitor has none: sends them to the login
+   page, with the page they wanted as returnUrl so they come back to it afterwards.
+   forceLoad makes it a full page load, because the login page is not interactive (see App.razor). *@
+@inject NavigationManager NavigationManager
+
+@code {
+    protected override void OnInitialized()
+    {
+        NavigationManager.NavigateTo($"Account/Login?returnUrl={Uri.EscapeDataString(NavigationManager.Uri)}", forceLoad: true);
+    }
+}

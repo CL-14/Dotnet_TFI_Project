@@ -1,0 +1,113 @@
+@page "/Account/Register"
+
+@* Adapted from Microsoft's Blazor Identity template, without email confirmation and external logins
+   (docs/identity-design.md, section 6). *@
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using TfiBus.Web.Data
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject ILogger<Register> Logger
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Become a contributor</PageTitle>
+
+<h1>Become a contributor</h1>
+
+<div class="alert alert-info">
+    <p><strong>You do not need an account to use this site.</strong> Every page works without one, and
+        your favourite stops are saved in your own browser.</p>
+    <p class="mb-0">An account is only for people who want to contribute, for example by reporting a bus that
+        never came. Those reports help check how reliable the figures on this site are.</p>
+</div>
+
+<div class="row">
+    <div class="col-lg-6">
+        <StatusMessage Message="@Message" />
+        <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+                <label for="Input.Email">Email</label>
+                <ValidationMessage For="() => Input.Email" class="text-danger" />
+            </div>
+            <div class="form-floating mb-3">
+                <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
+                <label for="Input.Password">Password</label>
+                <ValidationMessage For="() => Input.Password" class="text-danger" />
+            </div>
+            <div class="form-floating mb-3">
+                <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
+                <label for="Input.ConfirmPassword">Confirm password</label>
+                <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+            </div>
+            <button type="submit" class="w-100 btn btn-lg btn-primary">Create account</button>
+        </EditForm>
+
+        <h2 class="h5 mt-4">What is stored about you</h2>
+        <p>Only your email address and a secure hash of your password (never the password itself), plus
+            anything you choose to submit. Nothing is recorded about people who use the site without an account.</p>
+    </div>
+</div>
+
+@code {
+    // Errors from Identity, for example "Passwords must have at least one digit".
+    private IEnumerable<IdentityError>? identityErrors;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    private string? Message =>
+        identityErrors is null ? null : $"Error: {string.Join(", ", identityErrors.Select(error => error.Description))}";
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+    }
+
+    public async Task RegisterUser(EditContext editContext)
+    {
+        // The email is also used as the user name, so contributors only have one thing to remember.
+        ApplicationUser user = new ApplicationUser
+        {
+            UserName = Input.Email,
+            Email = Input.Email,
+        };
+
+        // CreateAsync checks the password rules, hashes the password and saves the new account.
+        IdentityResult result = await UserManager.CreateAsync(user, Input.Password);
+        if (!result.Succeeded)
+        {
+            identityErrors = result.Errors;
+            return;
+        }
+
+        Logger.LogInformation("A new contributor account was created.");
+
+        // Logged in straight away. isPersistent: false means the login ends when the browser is closed.
+        await SignInManager.SignInAsync(user, isPersistent: false);
+        RedirectManager.RedirectTo("");
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        [Display(Name = "Email")]
+        public string Email { get; set; } = "";
+
+        [Required]
+        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at most {1} characters long.", MinimumLength = 8)]
+        [DataType(DataType.Password)]
+        [Display(Name = "Password")]
+        public string Password { get; set; } = "";
+
+        [DataType(DataType.Password)]
+        [Display(Name = "Confirm password")]
+        [Compare("Password", ErrorMessage = "The password and confirmation password do not match.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}
